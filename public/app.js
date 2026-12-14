@@ -619,8 +619,10 @@ async function initializeHeadOrganizationFilter() {
 
 function buildCsv(headers, rows) {
   const escape = (value) => {
-    const text = String(value ?? "");
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    let text = String(value ?? "");
+    // A leading = + - @ (or tab/CR) makes spreadsheet apps run the cell as a formula.
+    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   const headerRow = headers.join(",");
   const dataRows = rows.map((row) => headers.map((key) => escape(row[key])).join(","));
@@ -733,19 +735,13 @@ async function createRow(table, payload) {
   logDataFlow("Create row payload", {
     table,
     organizationId: orgId,
-    payload: safePayload,
+    fields: Object.keys(safePayload),
   });
 
-  let { data, error } = await supabase.from(table).insert(safePayload).select("*").single();
+  const { data, error } = await supabase.from(table).insert(safePayload).select("*").single();
 
-  if (error) {
-    const message = String(error.message || "").toLowerCase();
-    if (message.includes("academic_year") || message.includes("semester")) {
-      const fallbackPayload = { ...payload, organization_id: orgId, archived: false };
-      ({ data, error } = await supabase.from(table).insert(fallbackPayload).select("*").single());
-    }
-  }
-
+  // No retry without academic_year/semester: a record saved without its period
+  // drops out of every period-filtered view. Surface the error instead.
   if (error) throw error;
 
   logDataFlow("Create row result", {
@@ -3213,9 +3209,9 @@ function renderRows(records) {
       <td>${record.complainant || ""}</td>
       <td>${record.sex === "M" ? "✔" : ""}</td>
       <td>${record.sex === "F" ? "✔" : ""}</td>
-      <td>${record.offense || ""}</td>
-      <td>${record.sanction || ""}</td>
-      <td>${formatDate(record.date_of_suspension)}</td>
+      <td>${escapeHtml(record.offense)}</td>
+      <td>${escapeHtml(record.sanction)}</td>
+      <td>${escapeHtml(formatDate(record.date_of_suspension))}</td>
       <td>${renderRecordActions(record.id)}</td>
     `;
     tableBody.appendChild(row);
@@ -3241,14 +3237,14 @@ function renderMajorRows(records) {
       <td>${record.year_program || ""}</td>
       <td>${record.sex === "M" ? "✔" : ""}</td>
       <td>${record.sex === "F" ? "✔" : ""}</td>
-      <td>${record.contact_number || ""}</td>
-      <td>${record.complainant || ""}</td>
-      <td>${record.written_reply || ""}</td>
-      <td>${formatDate(record.date_of_hearing)}</td>
-      <td>${record.offense || ""}</td>
-      <td>${record.sanction || ""}</td>
-      <td>${formatDate(record.date_of_suspension)}</td>
-      <td>${formatDate(record.date_of_post_counseling)}</td>
+      <td>${escapeHtml(record.contact_number)}</td>
+      <td>${escapeHtml(record.complainant)}</td>
+      <td>${escapeHtml(record.written_reply)}</td>
+      <td>${escapeHtml(formatDate(record.date_of_hearing))}</td>
+      <td>${escapeHtml(record.offense)}</td>
+      <td>${escapeHtml(record.sanction)}</td>
+      <td>${escapeHtml(formatDate(record.date_of_suspension))}</td>
+      <td>${escapeHtml(formatDate(record.date_of_post_counseling))}</td>
       <td>${renderMajorRecordActions(record.id)}</td>
     `;
     majorTableBody.appendChild(row);
@@ -3268,15 +3264,15 @@ function renderUniformRows(records) {
     const row = document.createElement("tr");
     row.innerHTML = `
       <td>${index + 1}</td>
-      <td>${formatDate(record.date)}</td>
-      <td>${record.time_in || ""}</td>
-      <td>${record.time_out || ""}</td>
-      <td class="col-name">${record.name || ""}</td>
-      <td>${record.sr_code || ""}</td>
-      <td>${record.course || ""}</td>
+      <td>${escapeHtml(formatDate(record.date))}</td>
+      <td>${escapeHtml(record.time_in)}</td>
+      <td>${escapeHtml(record.time_out)}</td>
+      <td class="col-name">${escapeHtml(record.name)}</td>
+      <td>${escapeHtml(record.sr_code)}</td>
+      <td>${escapeHtml(record.course)}</td>
       <td>${record.sex === "M" ? "✔" : ""}</td>
       <td>${record.sex === "F" ? "✔" : ""}</td>
-      <td>${record.reason || ""}</td>
+      <td>${escapeHtml(record.reason)}</td>
       <td>${renderRecordActions(record.id)}</td>
     `;
     uniformTableBody.appendChild(row);
@@ -3296,15 +3292,15 @@ function renderGatepassRows(records) {
     const row = document.createElement("tr");
     row.innerHTML = `
       <td>${index + 1}</td>
-      <td>${formatDate(record.date)}</td>
-      <td>${record.time_in || ""}</td>
-      <td>${record.time_out || ""}</td>
-      <td>${record.name || ""}</td>
-      <td>${record.sr_code || ""}</td>
-      <td>${record.course || ""}</td>
+      <td>${escapeHtml(formatDate(record.date))}</td>
+      <td>${escapeHtml(record.time_in)}</td>
+      <td>${escapeHtml(record.time_out)}</td>
+      <td>${escapeHtml(record.name)}</td>
+      <td>${escapeHtml(record.sr_code)}</td>
+      <td>${escapeHtml(record.course)}</td>
       <td>${record.sex === "M" ? "✔" : ""}</td>
       <td>${record.sex === "F" ? "✔" : ""}</td>
-      <td>${record.reason || ""}</td>
+      <td>${escapeHtml(record.reason)}</td>
       <td>${renderRecordActions(record.id)}</td>
     `;
     gatepassTableBody.appendChild(row);
@@ -3325,15 +3321,15 @@ function renderGoodmoralRows(records) {
     const row = document.createElement("tr");
     row.innerHTML = `
       <td>${index + 1}</td>
-      <td>${formatDate(record.date)}</td>
-      <td>${record.time_in || ""}</td>
-      <td>${record.time_out || ""}</td>
-      <td>${record.name || ""}${offenseBadges ? `<span class="goodmoral-offense-tags">${offenseBadges}</span>` : ""}</td>
-      <td>${record.sr_code || ""}</td>
-      <td>${record.course || ""}</td>
+      <td>${escapeHtml(formatDate(record.date))}</td>
+      <td>${escapeHtml(record.time_in)}</td>
+      <td>${escapeHtml(record.time_out)}</td>
+      <td>${escapeHtml(record.name)}${offenseBadges ? `<span class="goodmoral-offense-tags">${offenseBadges}</span>` : ""}</td>
+      <td>${escapeHtml(record.sr_code)}</td>
+      <td>${escapeHtml(record.course)}</td>
       <td>${record.sex === "M" ? "✔" : ""}</td>
       <td>${record.sex === "F" ? "✔" : ""}</td>
-      <td>${record.purpose || ""}</td>
+      <td>${escapeHtml(record.purpose)}</td>
       <td>${renderRecordActions(record.id)}</td>
     `;
     goodmoralTableBody.appendChild(row);
@@ -3463,15 +3459,15 @@ function renderIdreplacementRows(records) {
     const row = document.createElement("tr");
     row.innerHTML = `
       <td>${index + 1}</td>
-      <td>${formatDate(record.date)}</td>
-      <td>${record.time_in || ""}</td>
-      <td>${record.time_out || ""}</td>
-      <td>${record.name || ""}</td>
-      <td>${record.sr_code || ""}</td>
-      <td>${record.course || ""}</td>
+      <td>${escapeHtml(formatDate(record.date))}</td>
+      <td>${escapeHtml(record.time_in)}</td>
+      <td>${escapeHtml(record.time_out)}</td>
+      <td>${escapeHtml(record.name)}</td>
+      <td>${escapeHtml(record.sr_code)}</td>
+      <td>${escapeHtml(record.course)}</td>
       <td>${record.sex === "M" ? "✔" : ""}</td>
       <td>${record.sex === "F" ? "✔" : ""}</td>
-      <td>${record.reason || ""}</td>
+      <td>${escapeHtml(record.reason)}</td>
       <td>${renderRecordActions(record.id)}</td>
     `;
     idreplacementTableBody.appendChild(row);
@@ -3505,15 +3501,15 @@ function renderLeaveofabsenceRows(records) {
     const row = document.createElement("tr");
     row.innerHTML = `
       <td>${index + 1}</td>
-      <td>${formatDate(record.date)}</td>
-      <td>${record.time_in || ""}</td>
-      <td>${record.time_out || ""}</td>
-      <td>${record.name || ""}</td>
-      <td>${record.sr_code || ""}</td>
-      <td>${record.course || ""}</td>
+      <td>${escapeHtml(formatDate(record.date))}</td>
+      <td>${escapeHtml(record.time_in)}</td>
+      <td>${escapeHtml(record.time_out)}</td>
+      <td>${escapeHtml(record.name)}</td>
+      <td>${escapeHtml(record.sr_code)}</td>
+      <td>${escapeHtml(record.course)}</td>
       <td>${record.sex === "M" ? "✔" : ""}</td>
       <td>${record.sex === "F" ? "✔" : ""}</td>
-      <td>${record.semester_period_covered || ""}</td>
+      <td>${escapeHtml(record.semester_period_covered)}</td>
       <td>${renderRecordActions(record.id)}</td>
     `;
     leaveofabsenceTableBody.appendChild(row);
